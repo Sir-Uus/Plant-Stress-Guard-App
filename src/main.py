@@ -1,5 +1,64 @@
 import flet as ft
 import asyncio
+import sqlite3
+import hashlib
+import os
+
+DB_PATH = "users_stressguard.db"
+
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def register_user(username: str, password: str) -> tuple[bool, str]:
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO users (username, password) VALUES (?, ?)",
+            (username.strip(), hash_password(password))
+        )
+        conn.commit()
+        conn.close()
+        return True, "Berhasil didaftarkan!"
+    except sqlite3.IntegrityError:
+        return False, "Username sudah digunakan!"
+    except Exception as e:
+        return False, f"Error: {str(e)}"
+    finally:
+        conn.close()
+
+def login_user(username: str, password: str) -> tuple[bool, str]:
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, username FROM users WHERE username = ? AND password = ?",
+            (username.strip(), hash_password(password))
+        )
+        user = cursor.fetchone()
+        conn.close()
+        if user:
+            return True, user[1] 
+        else:
+            return False, "Username atau password salah!"
+    except Exception as e:
+        return False, f"Error: {str(e)}"
+
+init_db()
 
 
 def main(page: ft.Page):
@@ -133,11 +192,17 @@ def main(page: ft.Page):
         lbl_error = ft.Text(value="", color=ft.Colors.RED_400)
 
         def login_clicked(e):
-            if txt_username.value and txt_password.value:
+            if not txt_username.value or not txt_password.value:
+                lbl_error.value = "Isi username dan password!"
+                page.update()
+                return
+
+            sukses, pesan = login_user(txt_username.value, txt_password.value)
+            if sukses:
                 lbl_error.value = ""
                 navigate_to("dashboard")
             else:
-                lbl_error.value = "Isi username dan password!"
+                lbl_error.value = pesan
                 page.update()
 
         return ft.View(
@@ -225,12 +290,19 @@ def main(page: ft.Page):
                 lbl_status.value = "Isi dulu datanya!"
                 lbl_status.color = ft.Colors.RED_400
                 page.update()
-            else:
+                return
+
+            sukses, pesan = register_user(txt_username.value, txt_password.value)
+            if sukses:
                 lbl_status.value = "Berhasil! Kembali ke login..."
-                lbl_status.color = ft.Colors.GREEN_600
+                lbl_status.color = "#4CAF50"
                 page.update()
                 await asyncio.sleep(1)
                 navigate_to("login")
+            else:
+                lbl_status.value = pesan
+                lbl_status.color = ft.Colors.RED_400
+                page.update()
 
         return ft.View(
             controls=[
